@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
@@ -9,6 +9,7 @@ import { ConsentProvider } from "@/components/providers/consent-provider";
 import { CookieConsentBanner } from "@/components/common/cookie-consent-banner";
 import { ConditionalAnalytics } from "@/components/common/conditional-analytics";
 import { AnnouncementDialog } from "@/components/dashboard/announcement-dialog";
+import { ServiceWorkerRegister } from "@/components/common/service-worker-register";
 import {
   DEFAULT_LANGUAGE,
   LANGUAGE_LOCALES,
@@ -41,8 +42,16 @@ export async function generateMetadata(): Promise<Metadata> {
       template: `%s | ${translate(language, "common.appName")}`,
     },
     description: translate(language, "common.appDescription"),
+    appleWebApp: { capable: true, title: "Judtang", statusBarStyle: "default" },
   };
 }
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+  ],
+};
 
 async function getInitialLanguage(): Promise<Language> {
   const cookieStore = await cookies();
@@ -90,6 +99,7 @@ export default async function RootLayout({
           </I18nProvider>
           <ConditionalAnalytics />
         </ConsentProvider>
+        <ServiceWorkerRegister />
       </body>
     </html>
   );
