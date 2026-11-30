@@ -22,7 +22,13 @@ Guardrails that still apply, because a mistake here is unrecoverable for real us
 
 For Claude, this section overrides the stricter "never migrate" lines in `AGENTS.md` and `.cursor/rules/prisma-no-migrate.mdc`. Those still apply to other agents (e.g. Cursor).
 
-Environment details (hosting, deploy command, DB hosts, how to reach each env): **TODO, not yet recorded.** Fill this in as soon as it is known.
+Environments (as of 2026-11-30):
+
+- **Local:** XAMPP MariaDB/MySQL on the owner's Windows machine (`localhost:3306`, DB `local_solinex_judtang`). Active `DATABASE_URL` in `.env`. Start XAMPP MySQL before DB work.
+- **Staging:** rented shared hosting, MariaDB. Its `DATABASE_URL` is the commented-out line in `.env` (DB `solinex_judtang`). Remote MySQL likely needs the client IP whitelisted in the host panel. App deploy method: **TODO**.
+- **Production:** none yet.
+
+`prisma.config.ts` prints `DATABASE_URL` when `APP_ENV=development`. When running Prisma CLI, set `APP_ENV` to something else or mask the output, so the secret does not leak into logs.
 
 ## Commands
 
