@@ -53,8 +53,11 @@ The dev server runs on port **3910** (not 3000). Terminal is **Windows PowerShel
 ## Prisma rules (hard constraints)
 
 - Claude may run migrations (see Ownership). `prisma migrate dev` is **local DB only**, used to generate migration files. Staging/production use **only** `prisma migrate deploy`, after reading the pending `migration.sql` and taking a backup. Never put `migrate` inside `build` or other npm scripts — historically this broke the DB.
-- **Never create `prisma/migrations/*/migration.sql` files by hand.** Manual files get the timestamp and table/column casing wrong. Let `prisma migrate dev` generate them.
+- **Never hand-write migration SQL.** Generate it with Prisma (`migrate diff` against staging as below, or `migrate dev`). Hand-written files get the timestamp and table/column casing wrong.
 - Migration SQL uses **PascalCase table names** (`FinancialAccount`, `Transaction`, `User`) and **camelCase columns**. Case-only mismatches apply on Windows but fail on case-sensitive Linux MySQL/MariaDB and leave columns missing in prod.
+  - **Root cause (recurring bug):** `prisma migrate dev` against XAMPP on Windows (`lower_case_table_names=1`) emits lowercase names like `` ALTER TABLE `notification` ``. Staging MariaDB is Linux with `lower_case_table_names=0`, where that statement fails. This happened on `20260621174122_improve_notification` and was fixed 2026-11-30.
+  - **Guard:** `__tests__/prisma/migration-table-casing.test.ts` fails if any migration references a model table with the wrong case. Never skip or loosen it. Fix the SQL instead.
+  - **Preferred way to make a migration** (no local DB needed, correct casing): create `prisma/migrations/<YYYYMMDDHHMMSS>_<name>/migration.sql` from `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` run against staging. Then run `npm test` (casing guard) and backup, then `prisma migrate deploy`.
 - Do not add `@@map("table_name")` — model name is the table name. `@map` on individual fields is allowed.
 - For local schema sync, prefer `npm run db:push`.
 - After schema edits, if Prisma throws `Unknown argument '<newField>'`, run `npx prisma generate` and restart the dev server.
