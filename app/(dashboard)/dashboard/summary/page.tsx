@@ -7,12 +7,11 @@
 import { useEffect, useState, useMemo } from "react";
 import {
   ArrowDownCircle,
+  ArrowDownRight,
   ArrowUpCircle,
+  ArrowUpRight,
   BarChart2,
-  Calendar,
-  CalendarRange,
   Wallet,
-  Percent,
 } from "lucide-react";
 import {
   BarChart,
@@ -24,6 +23,7 @@ import {
   CartesianGrid,
   Tooltip,
   Legend,
+  ReferenceLine,
   ResponsiveContainer,
   PieChart,
   Pie,
@@ -40,6 +40,7 @@ import { formatYearForDisplay } from "@/lib/format-year";
 import { useI18n } from "@/hooks/use-i18n";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getCategoryDisplayName } from "@/lib/categories-display";
+import { cn } from "@/lib/utils";
 
 type Summary = { income: number; expense: number; totalBalance?: number } | null;
 type MonthItem = { monthIndex: number; income: number; expense: number };
@@ -192,21 +193,29 @@ export default function SummaryPage() {
     return () => { cancelled = true; };
   }, [year, timezone, accountId]);
 
-  const balance = summary ? summary.income - summary.expense : 0;
-  const expenseRatio =
-    summary && summary.income > 0
-      ? Math.round((summary.expense / summary.income) * 100)
-      : null;
+  const net = summary ? summary.income - summary.expense : 0;
+
+  const deltas = useMemo(() => {
+    if (period !== "month") return { income: null, expense: null };
+    const cur = monthData.find((m) => m.monthIndex === month);
+    const prev = month > 0 ? monthData.find((m) => m.monthIndex === month - 1) : undefined;
+    if (!cur || !prev) return { income: null, expense: null };
+    const calc = (c: number, p: number) => (p > 0 ? (c - p) / p : null);
+    return { income: calc(cur.income, prev.income), expense: calc(cur.expense, prev.expense) };
+  }, [period, monthData, month]);
 
   const barData = useMemo(
     () =>
       monthData.map((d) => ({
         name: MONTH_NAMES[d.monthIndex] ?? "",
+        monthIndex: d.monthIndex,
         income: d.income,
         expense: d.expense,
       })),
     [monthData],
   );
+
+  const selectedMonthIndex = period === "month" ? month : -1;
 
   const { avgMonthlyIncome, avgMonthlyExpense, avgWeeklyExpense, avgDailyExpense } =
     useMemo(() => {
@@ -239,6 +248,11 @@ export default function SummaryPage() {
     [categoryData, language],
   );
 
+  const pieTotal = useMemo(
+    () => categoryData.reduce((s, d) => s + d.amount, 0),
+    [categoryData],
+  );
+
   const netWorthChartData = useMemo(
     () =>
       netWorthData.map((d) => ({
@@ -259,6 +273,24 @@ export default function SummaryPage() {
   const monthOptions = useMemo(() => {
     return Array.from({ length: 12 }, (_, i) => i);
   }, []);
+
+  const renderDelta = (value: number | null, goodWhenUp: boolean) => {
+    if (value == null || Math.abs(value) < 0.005) return null;
+    const up = value > 0;
+    const good = goodWhenUp ? up : !up;
+    const Arrow = up ? ArrowUpRight : ArrowDownRight;
+    return (
+      <p
+        className={cn(
+          "mt-1.5 flex items-center gap-0.5 text-xs",
+          good ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400",
+        )}
+      >
+        <Arrow className="h-3.5 w-3.5" />
+        {t("summary.vsPrevMonth", { delta: `${Math.abs(Math.round(value * 100))}%` })}
+      </p>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -318,9 +350,9 @@ export default function SummaryPage() {
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="flex flex-row sm:block sm:flex-col items-center justify-between gap-1">
-          <CardHeader className="flex flex-row items-center gap-2 pb-2">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-2">
             <ArrowDownCircle className="min-w-4 min-h-4 w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <CardTitle className="text-sm font-medium text-nowrap">
               {t("dashboard.summary.income")}
@@ -328,16 +360,19 @@ export default function SummaryPage() {
           </CardHeader>
           <CardContent>
             {summaryLoading ? (
-              <Skeleton className="h-7 w-24" />
+              <Skeleton className="h-8 w-28" />
             ) : (
-              <p className="text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
-                {summary ? formatAmount(summary.income) : "0.00"}
-              </p>
+              <>
+                <p className="text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                  {summary ? formatAmount(summary.income) : "0.00"}
+                </p>
+                {renderDelta(deltas.income, true)}
+              </>
             )}
           </CardContent>
         </Card>
-        <Card className="flex flex-row sm:block sm:flex-col items-center justify-between gap-1">
-          <CardHeader className="flex flex-row items-center gap-2 pb-2">
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-2">
             <ArrowUpCircle className="min-w-4 min-h-4 w-4 h-4 text-red-600 dark:text-red-400" />
             <CardTitle className="text-sm font-medium text-nowrap">
               {t("dashboard.summary.expense")}
@@ -345,130 +380,77 @@ export default function SummaryPage() {
           </CardHeader>
           <CardContent>
             {summaryLoading ? (
-              <Skeleton className="h-7 w-24" />
+              <Skeleton className="h-8 w-28" />
             ) : (
-              <p className="text-xl font-semibold tabular-nums text-red-700 dark:text-red-300">
-                {summary ? formatAmount(summary.expense) : "0.00"}
-              </p>
+              <>
+                <p className="text-2xl font-semibold tabular-nums text-red-700 dark:text-red-300">
+                  {summary ? formatAmount(summary.expense) : "0.00"}
+                </p>
+                {renderDelta(deltas.expense, false)}
+              </>
             )}
           </CardContent>
         </Card>
-        <Card className="flex flex-row sm:block sm:flex-col items-center justify-between gap-1">
-          <CardHeader className="flex flex-row items-center gap-2 pb-2">
+        <Card className={cn(net < 0 && "border-red-500/40")}>
+          <CardHeader className="flex flex-row items-center gap-2">
             <Wallet className="min-w-4 min-h-4 w-4 h-4 text-zinc-600 dark:text-zinc-400" />
             <CardTitle className="text-sm font-medium text-nowrap">
-              {t("dashboard.summary.balance")}
+              {t("summary.net")}
             </CardTitle>
           </CardHeader>
           <CardContent>
             {summaryLoading ? (
-              <Skeleton className="h-7 w-24" />
+              <Skeleton className="h-8 w-28" />
             ) : (
-              <p
-                className={`text-xl font-semibold tabular-nums ${
-                  balance >= 0
-                    ? "text-zinc-900 dark:text-zinc-50"
-                    : "text-red-700 dark:text-red-300"
-                }`}
-              >
-                {summary ? formatAmount(balance) : "0.00"}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-        <Card className="flex flex-row sm:block sm:flex-col items-center justify-between gap-1">
-          <CardHeader className="flex flex-row items-center gap-2 pb-2">
-            <Percent className="min-w-4 min-h-4 w-4 h-4 text-zinc-600 dark:text-zinc-400" />
-            <CardTitle className="text-sm font-medium text-nowrap">
-              {t("summary.expenseRatio")}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {summaryLoading ? (
-              <Skeleton className="h-7 w-16" />
-            ) : expenseRatio !== null ? (
-              <p className="text-xl font-semibold tabular-nums text-zinc-700 dark:text-zinc-300">
-                {expenseRatio}%
-              </p>
-            ) : (
-              <p className="text-xl font-semibold text-muted-foreground">
-                N/A
-              </p>
+              <>
+                <p
+                  className={cn(
+                    "text-2xl font-semibold tabular-nums",
+                    net >= 0 ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300",
+                  )}
+                >
+                  {summary ? formatAmount(net) : "0.00"}
+                </p>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  {net >= 0 ? t("summary.netSurplus") : t("summary.netDeficit")}
+                </p>
+              </>
             )}
           </CardContent>
         </Card>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="flex flex-row sm:block sm:flex-col items-center justify-between gap-1">
-          <CardHeader className="flex flex-row items-center gap-2 pb-2">
-            <BarChart2 className="min-w-4 min-h-4 w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <CardTitle className="text-sm font-medium text-nowrap">
-              {t("summary.avgMonthlyIncome")}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {monthLoading ? (
-              <Skeleton className="h-7 w-24" />
-            ) : (
-              <p className="text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
-                {formatAmount(avgMonthlyIncome)}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-        <Card className="flex flex-row sm:block sm:flex-col items-center justify-between gap-1">
-          <CardHeader className="flex flex-row items-center gap-2 pb-2">
-            <BarChart2 className="min-w-4 min-h-4 w-4 h-4 text-red-600 dark:text-red-400" />
-            <CardTitle className="text-sm font-medium text-nowrap">
-              {t("summary.avgMonthlyExpense")}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {monthLoading ? (
-              <Skeleton className="h-7 w-24" />
-            ) : (
-              <p className="text-xl font-semibold tabular-nums text-red-700 dark:text-red-300">
-                {formatAmount(avgMonthlyExpense)}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-        <Card className="flex flex-row sm:block sm:flex-col items-center justify-between gap-1">
-          <CardHeader className="flex flex-row items-center gap-2 pb-2">
-            <CalendarRange className="min-w-4 min-h-4 w-4 h-4 text-red-600 dark:text-red-400" />
-            <CardTitle className="text-sm font-medium text-nowrap">
-              {t("summary.avgWeeklyExpense")}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {monthLoading ? (
-              <Skeleton className="h-7 w-24" />
-            ) : (
-              <p className="text-xl font-semibold tabular-nums text-red-700 dark:text-red-300">
-                {formatAmount(avgWeeklyExpense)}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-        <Card className="flex flex-row sm:block sm:flex-col items-center justify-between gap-1">
-          <CardHeader className="flex flex-row items-center gap-2 pb-2">
-            <Calendar className="min-w-4 min-h-4 w-4 h-4 text-red-600 dark:text-red-400" />
-            <CardTitle className="text-sm font-medium text-nowrap">
-              {t("summary.avgDailyExpense")}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {monthLoading ? (
-              <Skeleton className="h-7 w-24" />
-            ) : (
-              <p className="text-xl font-semibold tabular-nums text-red-700 dark:text-red-300">
-                {formatAmount(avgDailyExpense)}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+            <BarChart2 className="h-4 w-4" />
+            {t("summary.annualAverages", { year: formatYearForDisplay(year, language) })}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            {(
+              [
+                { label: t("summary.avgMonthlyIncome"), value: avgMonthlyIncome, tone: "text-emerald-700 dark:text-emerald-300" },
+                { label: t("summary.avgMonthlyExpense"), value: avgMonthlyExpense, tone: "text-red-700 dark:text-red-300" },
+                { label: t("summary.avgWeeklyExpense"), value: avgWeeklyExpense, tone: "" },
+                { label: t("summary.avgDailyExpense"), value: avgDailyExpense, tone: "" },
+              ] as const
+            ).map((s) => (
+              <div key={s.label}>
+                <p className="text-xs text-muted-foreground">{s.label}</p>
+                {monthLoading ? (
+                  <Skeleton className="mt-1 h-6 w-20" />
+                ) : (
+                  <p className={cn("mt-0.5 text-lg font-semibold tabular-nums", s.tone)}>
+                    {formatAmount(s.value)}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -502,8 +484,42 @@ export default function SummaryPage() {
                     contentStyle={{ fontSize: 12 }}
                   />
                   <Legend />
-                  <Bar dataKey="income" name={t("dashboard.summary.income")} fill="#22c55e" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="expense" name={t("dashboard.summary.expense")} fill="#ef4444" radius={[4, 4, 0, 0]} />
+                  {avgMonthlyIncome > 0 && (
+                    <ReferenceLine
+                      y={avgMonthlyIncome}
+                      stroke="#22c55e"
+                      strokeDasharray="4 4"
+                      strokeOpacity={0.55}
+                      label={{ value: t("summary.chart.average"), position: "insideTopLeft", fontSize: 10, fill: "#16a34a" }}
+                    />
+                  )}
+                  {avgMonthlyExpense > 0 && (
+                    <ReferenceLine
+                      y={avgMonthlyExpense}
+                      stroke="#ef4444"
+                      strokeDasharray="4 4"
+                      strokeOpacity={0.55}
+                      label={{ value: t("summary.chart.average"), position: "insideBottomLeft", fontSize: 10, fill: "#dc2626" }}
+                    />
+                  )}
+                  <Bar dataKey="income" name={t("dashboard.summary.income")} fill="#22c55e" radius={[4, 4, 0, 0]}>
+                    {barData.map((d) => (
+                      <Cell
+                        key={`i-${d.monthIndex}`}
+                        fill="#22c55e"
+                        fillOpacity={selectedMonthIndex < 0 || d.monthIndex === selectedMonthIndex ? 1 : 0.3}
+                      />
+                    ))}
+                  </Bar>
+                  <Bar dataKey="expense" name={t("dashboard.summary.expense")} fill="#ef4444" radius={[4, 4, 0, 0]}>
+                    {barData.map((d) => (
+                      <Cell
+                        key={`e-${d.monthIndex}`}
+                        fill="#ef4444"
+                        fillOpacity={selectedMonthIndex < 0 || d.monthIndex === selectedMonthIndex ? 1 : 0.3}
+                      />
+                    ))}
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -526,30 +542,36 @@ export default function SummaryPage() {
                 {t("summary.chart.noData")}
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height={280}>
-                <PieChart>
-                  <Pie
-                    data={pieData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={60}
-                    outerRadius={100}
-                    paddingAngle={2}
-                    dataKey="value"
-                    label={({ name, percent }) =>
-                      `${name} ${((percent ?? 0) * 100).toFixed(0)}%`
-                    }
-                  >
-                    {pieData.map((_, i) => (
-                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value: number | undefined) => formatAmount(value ?? 0)}
-                    contentStyle={{ fontSize: 12 }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+              <div className="relative">
+                <ResponsiveContainer width="100%" height={280}>
+                  <PieChart>
+                    <Pie
+                      data={pieData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={60}
+                      outerRadius={100}
+                      paddingAngle={2}
+                      dataKey="value"
+                      label={({ name, percent }) =>
+                        `${name} ${((percent ?? 0) * 100).toFixed(0)}%`
+                      }
+                    >
+                      {pieData.map((_, i) => (
+                        <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      formatter={(value: number | undefined) => formatAmount(value ?? 0)}
+                      contentStyle={{ fontSize: 12 }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-xs text-muted-foreground">{t("summary.chart.totalExpense")}</span>
+                  <span className="text-lg font-semibold tabular-nums">{formatAmount(pieTotal)}</span>
+                </div>
+              </div>
             )}
           </CardContent>
         </Card>
