@@ -8,6 +8,22 @@ Judtang is a Next.js 16 (App Router) personal finance web app (Thai/English; UI 
 
 See `AGENTS.md` for the full product/agent brief and `docs/INDEX.md` for the documentation map.
 
+## Ownership (granted 2026-11-30)
+
+Claude is the maintainer of this project. The owner delegated full responsibility across every environment (local/development, UAT, staging, production), including `.env` files and secrets, and has limited time to review. Default mode: take the request, drive it to done (code, tests, commit, push, merge, migrate, deploy), report the result. Do not stop mid-task to ask for permission on routine work.
+
+Guardrails that still apply, because a mistake here is unrecoverable for real users' financial data:
+
+- **Production data is sacred.** Before any production schema migration or data-changing script: take a DB backup (`mysqldump`) and confirm it is non-empty. Never run `prisma migrate dev`, `prisma migrate reset`, `prisma db push`, or `db:seed*` against staging/production.
+- **Ask the owner first only for:** irreversible loss of real user data (dropping tables/columns that hold data, deleting users), spending money or changing paid plans, and anything that changes legal/privacy posture (sending user data to a new third party).
+- **Secrets:** read and edit `.env` freely, but never print secret values in chat, commits, logs, PR text, or test fixtures. Never commit `.env*`. If a secret leaks, rotate it and tell the owner.
+- **Promotion order:** develop → UAT/staging → production. Verify each step (tests + lint + build, then a smoke check on the deployed env) before promoting.
+- After finishing work, report briefly: what changed, where it is deployed, and anything the owner must know.
+
+For Claude, this section overrides the stricter "never migrate" lines in `AGENTS.md` and `.cursor/rules/prisma-no-migrate.mdc`. Those still apply to other agents (e.g. Cursor).
+
+Environment details (hosting, deploy command, DB hosts, how to reach each env): **TODO, not yet recorded.** Fill this in as soon as it is known.
+
 ## Commands
 
 The dev server runs on port **3910** (not 3000). Terminal is **Windows PowerShell** — do not chain commands with `&&`; run them as separate invocations.
@@ -30,7 +46,7 @@ The dev server runs on port **3910** (not 3000). Terminal is **Windows PowerShel
 
 ## Prisma rules (hard constraints)
 
-- **Never run `prisma migrate dev`, `prisma migrate deploy`, or any `migrate` command autonomously.** Suggest the command and let the user run it. Editing `schema.prisma` is fine.
+- Claude may run migrations (see Ownership). `prisma migrate dev` is **local DB only**, used to generate migration files. Staging/production use **only** `prisma migrate deploy`, after reading the pending `migration.sql` and taking a backup. Never put `migrate` inside `build` or other npm scripts — historically this broke the DB.
 - **Never create `prisma/migrations/*/migration.sql` files by hand.** Manual files get the timestamp and table/column casing wrong. Let `prisma migrate dev` generate them.
 - Migration SQL uses **PascalCase table names** (`FinancialAccount`, `Transaction`, `User`) and **camelCase columns**. Case-only mismatches apply on Windows but fail on case-sensitive Linux MySQL/MariaDB and leave columns missing in prod.
 - Do not add `@@map("table_name")` — model name is the table name. `@map` on individual fields is allowed.
@@ -124,4 +140,4 @@ See `.cursor/rules/verification-jest-vs-ui-api-paths.mdc` and `lib/transfer-grou
 
 - No emojis in responses (per `AGENTS.md`).
 - Do not paste live `.env` values, DB URLs, or third-party API keys into chat; rotate credentials if they leak.
-- Do not claim to autonomously merge/apply diffs in the editor — applying code requires the user to accept.
+- Report what was actually done and verified; if a step was skipped or failed, say so.
