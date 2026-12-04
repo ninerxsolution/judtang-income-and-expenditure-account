@@ -13,7 +13,27 @@ type LedgerRow = {
   transferLeg: string | null;
   occurredAt: Date;
   createdAt: Date;
+  accountBalanceAfter: Prisma.Decimal | null;
+  transferAccountBalanceAfter: Prisma.Decimal | null;
 };
+
+type Patch = { accountBalanceAfter?: number; transferAccountBalanceAfter?: number };
+
+/**
+ * Queue a snapshot write only when the stored value differs. A typical new row lands at the end
+ * of the ledger, so only that row changes; writing every row made each save O(ledger) round
+ * trips (minutes on a remote DB).
+ */
+function patchIfChanged(
+  patches: Map<string, Patch>,
+  row: LedgerRow,
+  field: keyof Patch,
+  running: number,
+): void {
+  const stored = row[field];
+  if (stored != null && roundMoney(Number(stored)) === running) return;
+  patches.set(row.id, { ...patches.get(row.id), [field]: running });
+}
 
 function roundMoney(n: number): number {
   return Math.round(n * 100) / 100;
@@ -100,11 +120,13 @@ async function rebuildAssetSnapshotsForLedger(userId: string, ledgerAccountId: s
         transferLeg: true,
         occurredAt: true,
         createdAt: true,
+        accountBalanceAfter: true,
+        transferAccountBalanceAfter: true,
       },
     })) ?? [];
 
   let running = roundMoney(Number(acc.initialBalance ?? 0));
-  const patches = new Map<string, { accountBalanceAfter?: number; transferAccountBalanceAfter?: number }>();
+  const patches = new Map<string, Patch>();
 
   for (const row of rows) {
     const r = row as LedgerRow;
@@ -112,12 +134,10 @@ async function rebuildAssetSnapshotsForLedger(userId: string, ledgerAccountId: s
     running = roundMoney(running + delta);
 
     if (r.financialAccountId === ledgerAccountId) {
-      const prev = patches.get(r.id) ?? {};
-      patches.set(r.id, { ...prev, accountBalanceAfter: running });
+      patchIfChanged(patches, r, "accountBalanceAfter", running);
     }
     if (r.transferAccountId === ledgerAccountId) {
-      const prev = patches.get(r.id) ?? {};
-      patches.set(r.id, { ...prev, transferAccountBalanceAfter: running });
+      patchIfChanged(patches, r, "transferAccountBalanceAfter", running);
     }
   }
 
@@ -165,11 +185,13 @@ async function rebuildDebitCardLinkedSnapshots(
         transferLeg: true,
         occurredAt: true,
         createdAt: true,
+        accountBalanceAfter: true,
+        transferAccountBalanceAfter: true,
       },
     })) ?? [];
 
   let running = roundMoney(Number(bank.initialBalance ?? 0));
-  const patches = new Map<string, { accountBalanceAfter?: number; transferAccountBalanceAfter?: number }>();
+  const patches = new Map<string, Patch>();
 
   for (const row of rows) {
     const r = row as LedgerRow;
@@ -178,12 +200,10 @@ async function rebuildDebitCardLinkedSnapshots(
     running = roundMoney(running + delta);
 
     if (r.financialAccountId === debitCardId) {
-      const prev = patches.get(r.id) ?? {};
-      patches.set(r.id, { ...prev, accountBalanceAfter: running });
+      patchIfChanged(patches, r, "accountBalanceAfter", running);
     }
     if (r.transferAccountId === debitCardId) {
-      const prev = patches.get(r.id) ?? {};
-      patches.set(r.id, { ...prev, transferAccountBalanceAfter: running });
+      patchIfChanged(patches, r, "transferAccountBalanceAfter", running);
     }
   }
 
@@ -234,28 +254,27 @@ async function rebuildCreditSnapshotsForCard(userId: string, cardId: string): Pr
         transferLeg: true,
         occurredAt: true,
         createdAt: true,
+        accountBalanceAfter: true,
+        transferAccountBalanceAfter: true,
       },
     })) ?? [];
 
   let running = 0;
-  const patches = new Map<string, { accountBalanceAfter?: number; transferAccountBalanceAfter?: number }>();
+  const patches = new Map<string, Patch>();
 
   for (const row of rows) {
     const r = row as LedgerRow;
     const delta = ledgerNetChangeForAccount(r, cardId);
     running = roundMoney(running + delta);
     if (r.financialAccountId === cardId) {
-      const prev = patches.get(r.id) ?? {};
-      patches.set(r.id, { ...prev, accountBalanceAfter: running });
+      patchIfChanged(patches, r, "accountBalanceAfter", running);
     }
   }
 
   await flushPatches(patches);
 }
 
-async function flushPatches(
-  patches: Map<string, { accountBalanceAfter?: number; transferAccountBalanceAfter?: number }>,
-): Promise<void> {
+async function flushPatches(patches: Map<string, Patch>): Promise<void> {
   if (patches.size === 0) return;
   const chunkSize = 25;
   const entries = [...patches.entries()];
